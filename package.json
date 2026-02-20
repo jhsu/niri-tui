@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bun run --watch src/index.ts"
+    "dev": "bun run src/index.tsx"
   },
   "devDependencies": {
     "@types/bun": "latest"
@@ -13,7 +13,10 @@
     "typescript": "^5"
   },
   "dependencies": {
-    "@opencode-ai/sdk": "^1.2.9",
-    "@opentui/core": "^0.1.79"
+    "@opencode-ai/sdk": "^1.2.10",
+    "@opentui/core": "^0.1.80",
+    "@opentui/react": "^0.1.80",
+    "react": "^19.2.0",
+    "opentui-spinner": "^0.0.6"
   }
 }
