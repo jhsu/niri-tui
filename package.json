@@ -13,6 +13,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@opencode-ai/sdk": "^1.2.9",
     "@opentui/core": "^0.1.79"
   }
 }
