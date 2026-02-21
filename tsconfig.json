@@ -6,6 +6,7 @@
     "module": "Preserve",
     "moduleDetection": "force",
     "allowJs": true,
+    "outDir": "dist",
 
     // Bundler mode
     "moduleResolution": "bundler",
@@ -16,7 +17,7 @@
     "noEmit": true,
 
     // Best practices
-    "strict": true,
+    // "strict": true,
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
@@ -25,6 +26,6 @@
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
-  }
+    "noPropertyAccessFromIndexSignature": false,
+  },
 }

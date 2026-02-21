@@ -1,15 +1,23 @@
-// @ts-expect-error Bun isolated linker installs @opentui/core under @opentui/react.
-import { createCliRenderer } from "@opentui/react/node_modules/@opentui/core/index.js";
-import { createRoot, useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import { createCliRenderer } from "@opentui/core";
+import {
+  createRoot,
+  useKeyboard,
+  useRenderer,
+  useTerminalDimensions,
+} from "@opentui/react";
 import { createOpencode } from "@opencode-ai/sdk";
 import { appendFileSync } from "node:fs";
+import "opentui-spinner/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 async function createOpencodeWithFallback() {
   try {
     return await createOpencode({ port: 4099 });
   } catch {
-    log("error", "failed to start opencode on fixed port 4099; retrying with auto port");
+    log(
+      "error",
+      "failed to start opencode on fixed port 4099; retrying with auto port",
+    );
     return createOpencode();
   }
 }
@@ -197,30 +205,33 @@ function App() {
     });
   }, []);
 
-  const createSessionForWindow = useCallback(async (windowID: string, windowNumber: number) => {
-    try {
-      log("info", "creating session", { window: windowNumber });
-      const result = await client.session.create({ throwOnError: true });
-      const sessionID = result.data.id;
-      setWindows((current) =>
-        current.map((windowState) =>
-          windowState.id === windowID
-            ? { ...windowState, sessionID, sessionError: null }
-            : windowState,
-        ),
-      );
-      log("info", "session created", { window: windowNumber, sessionID });
-    } catch {
-      log("error", "session creation failed", { window: windowNumber });
-      setWindows((current) =>
-        current.map((windowState) =>
-          windowState.id === windowID
-            ? { ...windowState, sessionError: "session creation failed" }
-            : windowState,
-        ),
-      );
-    }
-  }, []);
+  const createSessionForWindow = useCallback(
+    async (windowID: string, windowNumber: number) => {
+      try {
+        log("info", "creating session", { window: windowNumber });
+        const result = await client.session.create({ throwOnError: true });
+        const sessionID = result.data.id;
+        setWindows((current) =>
+          current.map((windowState) =>
+            windowState.id === windowID
+              ? { ...windowState, sessionID, sessionError: null }
+              : windowState,
+          ),
+        );
+        log("info", "session created", { window: windowNumber, sessionID });
+      } catch {
+        log("error", "session creation failed", { window: windowNumber });
+        setWindows((current) =>
+          current.map((windowState) =>
+            windowState.id === windowID
+              ? { ...windowState, sessionError: "session creation failed" }
+              : windowState,
+          ),
+        );
+      }
+    },
+    [],
+  );
 
   const addWindow = useCallback(() => {
     const insertionIndex =
@@ -267,7 +278,9 @@ function App() {
       return;
     }
 
-    setWindows((current) => current.filter((windowState) => windowState.id !== closing.id));
+    setWindows((current) =>
+      current.filter((windowState) => windowState.id !== closing.id),
+    );
     windowRefs.current.delete(closing.id);
     inputRefs.current.delete(closing.id);
     messagesRefs.current.delete(closing.id);
@@ -291,75 +304,34 @@ function App() {
     rootRenderer.destroy();
   }, [rootRenderer]);
 
-  const submitWindowInput = useCallback(async (windowID: string) => {
-    const windowState = windowsRef.current.find((entry) => entry.id === windowID);
-    if (!windowState) {
-      return;
-    }
-
-    const prompt = windowState.inputValue.trim();
-    if (!prompt || windowState.isStreaming) {
-      return;
-    }
-
-    if (!windowState.sessionID) {
-      setWindows((current) =>
-        current.map((entry) =>
-          entry.id === windowID
-            ? { ...entry, sessionError: "session not ready yet" }
-            : entry,
-        ),
+  const submitWindowInput = useCallback(
+    async (windowID: string, submittedValue?: string) => {
+      const windowState = windowsRef.current.find(
+        (entry) => entry.id === windowID,
       );
-      log("debug", "submit blocked: session not ready", { window: windowState.number });
-      return;
-    }
+      if (!windowState) {
+        return;
+      }
 
-    setWindows((current) =>
-      current.map((entry) => {
-        if (entry.id !== windowID) {
-          return entry;
-        }
-        return {
-          ...entry,
-          inputValue: "",
-          isStreaming: true,
-          pendingAssistantText: "",
-          activeAssistantMessageID: null,
-          lastSubmittedPrompt: prompt,
-          sessionError: null,
-          messages: [
-            ...entry.messages,
-            { role: "user", content: prompt },
-            { role: "assistant", content: "" },
-          ],
-        };
-      }),
-    );
+      const prompt = (submittedValue ?? windowState.inputValue).trim();
+      if (!prompt || windowState.isStreaming) {
+        return;
+      }
 
-    scrollMessagesToBottom(windowID);
-    process.nextTick(() => scrollMessagesToBottom(windowID));
+      if (!windowState.sessionID) {
+        setWindows((current) =>
+          current.map((entry) =>
+            entry.id === windowID
+              ? { ...entry, sessionError: "session not ready yet" }
+              : entry,
+          ),
+        );
+        log("debug", "submit blocked: session not ready", {
+          window: windowState.number,
+        });
+        return;
+      }
 
-    log("info", "prompt async submit", {
-      window: windowState.number,
-      sessionID: windowState.sessionID,
-      prompt,
-    });
-
-    try {
-      await client.session.promptAsync({
-        throwOnError: true,
-        path: { id: windowState.sessionID },
-        body: { parts: [{ type: "text", text: prompt }] },
-      });
-      log("debug", "prompt async accepted", {
-        window: windowState.number,
-        sessionID: windowState.sessionID,
-      });
-    } catch {
-      log("error", "prompt async failed", {
-        window: windowState.number,
-        sessionID: windowState.sessionID,
-      });
       setWindows((current) =>
         current.map((entry) => {
           if (entry.id !== windowID) {
@@ -367,18 +339,74 @@ function App() {
           }
           return {
             ...entry,
-            messages: setAssistantText(entry, "(error sending prompt)"),
-            isStreaming: false,
+            inputValue: "",
+            isStreaming: true,
             pendingAssistantText: "",
             activeAssistantMessageID: null,
+            lastSubmittedPrompt: prompt,
+            sessionError: null,
+            messages: [
+              ...entry.messages,
+              { role: "user", content: prompt },
+              { role: "assistant", content: "" },
+            ],
           };
         }),
       );
-    }
-  }, [scrollMessagesToBottom]);
+
+      const inputNode = inputRefs.current.get(windowID);
+      if (inputNode && typeof inputNode === "object" && "value" in inputNode) {
+        (inputNode as { value: string }).value = "";
+      }
+
+      scrollMessagesToBottom(windowID);
+      process.nextTick(() => scrollMessagesToBottom(windowID));
+
+      log("info", "prompt async submit", {
+        window: windowState.number,
+        sessionID: windowState.sessionID,
+        prompt,
+      });
+
+      try {
+        await client.session.promptAsync({
+          throwOnError: true,
+          path: { id: windowState.sessionID },
+          body: { parts: [{ type: "text", text: prompt }] },
+        });
+        log("debug", "prompt async accepted", {
+          window: windowState.number,
+          sessionID: windowState.sessionID,
+        });
+      } catch {
+        log("error", "prompt async failed", {
+          window: windowState.number,
+          sessionID: windowState.sessionID,
+        });
+        setWindows((current) =>
+          current.map((entry) => {
+            if (entry.id !== windowID) {
+              return entry;
+            }
+            return {
+              ...entry,
+              messages: setAssistantText(entry, "(error sending prompt)"),
+              isStreaming: false,
+              pendingAssistantText: "",
+              activeAssistantMessageID: null,
+            };
+          }),
+        );
+      }
+    },
+    [scrollMessagesToBottom],
+  );
 
   const updateBySessionID = useCallback(
-    (sessionID: string, updater: (windowState: TileWindowState) => TileWindowState) => {
+    (
+      sessionID: string,
+      updater: (windowState: TileWindowState) => TileWindowState,
+    ) => {
       setWindows((current) => {
         let changed = false;
         const next = current.map((windowState) => {
@@ -397,214 +425,229 @@ function App() {
     [],
   );
 
-  const handleMessagePartUpdated = useCallback((event: unknown) => {
-  const properties =
-    typeof event === "object" && event !== null
-      ? (event as { properties?: unknown }).properties
-      : undefined;
-  const part =
-    typeof properties === "object" && properties !== null
-      ? (properties as { part?: unknown }).part
-      : undefined;
+  const handleMessagePartUpdated = useCallback(
+    (event: unknown) => {
+      const properties =
+        typeof event === "object" && event !== null
+          ? (event as { properties?: unknown }).properties
+          : undefined;
+      const part =
+        typeof properties === "object" && properties !== null
+          ? (properties as { part?: unknown }).part
+          : undefined;
 
-  if (typeof part !== "object" || part === null) {
-    return;
-  }
-
-  const type = (part as { type?: unknown }).type;
-  const sessionID = (part as { sessionID?: unknown }).sessionID;
-  const messageID = (part as { messageID?: unknown }).messageID;
-  const fullText = (part as { text?: unknown }).text;
-  const delta =
-    typeof properties === "object" && properties !== null
-      ? (properties as { delta?: unknown }).delta
-      : undefined;
-
-  if (
-    type !== "text" ||
-    typeof sessionID !== "string" ||
-    typeof messageID !== "string"
-  ) {
-    return;
-  }
-
-  updateBySessionID(sessionID, (windowState) => {
-    if (!windowState.isStreaming) {
-      return windowState;
-    }
-
-    let nextMessageID = windowState.activeAssistantMessageID;
-    if (!nextMessageID) {
-      if (typeof delta === "string" && delta.length > 0) {
-        nextMessageID = messageID;
-      } else if (
-        typeof fullText === "string" &&
-        fullText === windowState.lastSubmittedPrompt
-      ) {
-        return windowState;
-      } else {
-        nextMessageID = messageID;
+      if (typeof part !== "object" || part === null) {
+        return;
       }
-    }
 
-    if (nextMessageID !== messageID) {
-      return windowState;
-    }
+      const type = (part as { type?: unknown }).type;
+      const sessionID = (part as { sessionID?: unknown }).sessionID;
+      const messageID = (part as { messageID?: unknown }).messageID;
+      const fullText = (part as { text?: unknown }).text;
+      const delta =
+        typeof properties === "object" && properties !== null
+          ? (properties as { delta?: unknown }).delta
+          : undefined;
 
-    const nextPending =
-      typeof delta === "string" && delta.length > 0
-        ? windowState.pendingAssistantText + delta
-        : typeof fullText === "string"
-          ? fullText
-          : windowState.pendingAssistantText;
+      if (
+        type !== "text" ||
+        typeof sessionID !== "string" ||
+        typeof messageID !== "string"
+      ) {
+        return;
+      }
 
-    return {
-      ...windowState,
-      activeAssistantMessageID: nextMessageID,
-      pendingAssistantText: nextPending,
-      messages: setAssistantText(windowState, nextPending),
-    };
-  });
-}, [updateBySessionID]);
+      updateBySessionID(sessionID, (windowState) => {
+        if (!windowState.isStreaming) {
+          return windowState;
+        }
 
-  const handleMessagePartDelta = useCallback((event: unknown) => {
-  const properties =
-    typeof event === "object" && event !== null
-      ? (event as { properties?: unknown }).properties
-      : undefined;
+        let nextMessageID = windowState.activeAssistantMessageID;
+        if (!nextMessageID) {
+          if (typeof delta === "string" && delta.length > 0) {
+            nextMessageID = messageID;
+          } else if (
+            typeof fullText === "string" &&
+            fullText === windowState.lastSubmittedPrompt
+          ) {
+            return windowState;
+          } else {
+            nextMessageID = messageID;
+          }
+        }
 
-  if (typeof properties !== "object" || properties === null) {
-    return;
-  }
+        if (nextMessageID !== messageID) {
+          return windowState;
+        }
 
-  const sessionID = (properties as { sessionID?: unknown }).sessionID;
-  const messageID = (properties as { messageID?: unknown }).messageID;
-  const delta = (properties as { delta?: unknown }).delta;
+        const nextPending =
+          typeof delta === "string" && delta.length > 0
+            ? windowState.pendingAssistantText + delta
+            : typeof fullText === "string"
+              ? fullText
+              : windowState.pendingAssistantText;
 
-  if (
-    typeof sessionID !== "string" ||
-    typeof messageID !== "string" ||
-    typeof delta !== "string" ||
-    delta.length === 0
-  ) {
-    return;
-  }
+        return {
+          ...windowState,
+          activeAssistantMessageID: nextMessageID,
+          pendingAssistantText: nextPending,
+          messages: setAssistantText(windowState, nextPending),
+        };
+      });
+    },
+    [updateBySessionID],
+  );
 
-  updateBySessionID(sessionID, (windowState) => {
-    if (!windowState.isStreaming) {
-      return windowState;
-    }
+  const handleMessagePartDelta = useCallback(
+    (event: unknown) => {
+      const properties =
+        typeof event === "object" && event !== null
+          ? (event as { properties?: unknown }).properties
+          : undefined;
 
-    const nextMessageID = windowState.activeAssistantMessageID ?? messageID;
-    if (nextMessageID !== messageID) {
-      return windowState;
-    }
+      if (typeof properties !== "object" || properties === null) {
+        return;
+      }
 
-    const nextPending = windowState.pendingAssistantText + delta;
-    return {
-      ...windowState,
-      activeAssistantMessageID: nextMessageID,
-      pendingAssistantText: nextPending,
-      messages: setAssistantText(windowState, nextPending),
-    };
-  });
-}, [updateBySessionID]);
+      const sessionID = (properties as { sessionID?: unknown }).sessionID;
+      const messageID = (properties as { messageID?: unknown }).messageID;
+      const delta = (properties as { delta?: unknown }).delta;
 
-  const handleMessageUpdated = useCallback((event: unknown) => {
-  const properties =
-    typeof event === "object" && event !== null
-      ? (event as { properties?: unknown }).properties
-      : undefined;
-  const info =
-    typeof properties === "object" && properties !== null
-      ? (properties as { info?: unknown }).info
-      : undefined;
+      if (
+        typeof sessionID !== "string" ||
+        typeof messageID !== "string" ||
+        typeof delta !== "string" ||
+        delta.length === 0
+      ) {
+        return;
+      }
 
-  if (typeof info !== "object" || info === null) {
-    return;
-  }
+      updateBySessionID(sessionID, (windowState) => {
+        if (!windowState.isStreaming) {
+          return windowState;
+        }
 
-  const sessionID = (info as { sessionID?: unknown }).sessionID;
-  const messageID = (info as { id?: unknown }).id;
-  const role = (info as { role?: unknown }).role;
+        const nextMessageID = windowState.activeAssistantMessageID ?? messageID;
+        if (nextMessageID !== messageID) {
+          return windowState;
+        }
 
-  if (
-    typeof sessionID !== "string" ||
-    typeof messageID !== "string" ||
-    role !== "assistant"
-  ) {
-    return;
-  }
+        const nextPending = windowState.pendingAssistantText + delta;
+        return {
+          ...windowState,
+          activeAssistantMessageID: nextMessageID,
+          pendingAssistantText: nextPending,
+          messages: setAssistantText(windowState, nextPending),
+        };
+      });
+    },
+    [updateBySessionID],
+  );
 
-  updateBySessionID(sessionID, (windowState) => {
-    if (!windowState.isStreaming || windowState.activeAssistantMessageID) {
-      return windowState;
-    }
-    return {
-      ...windowState,
-      activeAssistantMessageID: messageID,
-      pendingAssistantText: "",
-      messages: setAssistantText(windowState, ""),
-    };
-  });
-}, [updateBySessionID]);
+  const handleMessageUpdated = useCallback(
+    (event: unknown) => {
+      const properties =
+        typeof event === "object" && event !== null
+          ? (event as { properties?: unknown }).properties
+          : undefined;
+      const info =
+        typeof properties === "object" && properties !== null
+          ? (properties as { info?: unknown }).info
+          : undefined;
 
-  const handleSessionIdle = useCallback((event: unknown) => {
-  const properties =
-    typeof event === "object" && event !== null
-      ? (event as { properties?: unknown }).properties
-      : undefined;
-  const sessionID =
-    typeof properties === "object" && properties !== null
-      ? (properties as { sessionID?: unknown }).sessionID
-      : undefined;
+      if (typeof info !== "object" || info === null) {
+        return;
+      }
 
-  if (typeof sessionID !== "string") {
-    return;
-  }
+      const sessionID = (info as { sessionID?: unknown }).sessionID;
+      const messageID = (info as { id?: unknown }).id;
+      const role = (info as { role?: unknown }).role;
 
-  updateBySessionID(sessionID, (windowState) => {
-    if (!windowState.isStreaming) {
-      return windowState;
-    }
-    log("info", "session idle", { window: windowState.number, sessionID });
-    return {
-      ...windowState,
-      isStreaming: false,
-      pendingAssistantText: "",
-      activeAssistantMessageID: null,
-    };
-  });
-}, [updateBySessionID]);
+      if (
+        typeof sessionID !== "string" ||
+        typeof messageID !== "string" ||
+        role !== "assistant"
+      ) {
+        return;
+      }
 
-  const handleSessionError = useCallback((event: unknown) => {
-  const properties =
-    typeof event === "object" && event !== null
-      ? (event as { properties?: unknown }).properties
-      : undefined;
-  const sessionID =
-    typeof properties === "object" && properties !== null
-      ? (properties as { sessionID?: unknown }).sessionID
-      : undefined;
+      updateBySessionID(sessionID, (windowState) => {
+        if (!windowState.isStreaming || windowState.activeAssistantMessageID) {
+          return windowState;
+        }
+        return {
+          ...windowState,
+          activeAssistantMessageID: messageID,
+          pendingAssistantText: "",
+          messages: setAssistantText(windowState, ""),
+        };
+      });
+    },
+    [updateBySessionID],
+  );
 
-  if (typeof sessionID !== "string") {
-    return;
-  }
+  const handleSessionIdle = useCallback(
+    (event: unknown) => {
+      const properties =
+        typeof event === "object" && event !== null
+          ? (event as { properties?: unknown }).properties
+          : undefined;
+      const sessionID =
+        typeof properties === "object" && properties !== null
+          ? (properties as { sessionID?: unknown }).sessionID
+          : undefined;
 
-  updateBySessionID(sessionID, (windowState) => {
-    log("error", "session error event", {
-      window: windowState.number,
-      sessionID,
-    });
-    return {
-      ...windowState,
-      messages: setAssistantText(windowState, "(stream error)"),
-      isStreaming: false,
-      pendingAssistantText: "",
-      activeAssistantMessageID: null,
-    };
-  });
-}, [updateBySessionID]);
+      if (typeof sessionID !== "string") {
+        return;
+      }
+
+      updateBySessionID(sessionID, (windowState) => {
+        if (!windowState.isStreaming) {
+          return windowState;
+        }
+        log("info", "session idle", { window: windowState.number, sessionID });
+        return {
+          ...windowState,
+          isStreaming: false,
+          pendingAssistantText: "",
+          activeAssistantMessageID: null,
+        };
+      });
+    },
+    [updateBySessionID],
+  );
+
+  const handleSessionError = useCallback(
+    (event: unknown) => {
+      const properties =
+        typeof event === "object" && event !== null
+          ? (event as { properties?: unknown }).properties
+          : undefined;
+      const sessionID =
+        typeof properties === "object" && properties !== null
+          ? (properties as { sessionID?: unknown }).sessionID
+          : undefined;
+
+      if (typeof sessionID !== "string") {
+        return;
+      }
+
+      updateBySessionID(sessionID, (windowState) => {
+        log("error", "session error event", {
+          window: windowState.number,
+          sessionID,
+        });
+        return {
+          ...windowState,
+          messages: setAssistantText(windowState, "(stream error)"),
+          isStreaming: false,
+          pendingAssistantText: "",
+          activeAssistantMessageID: null,
+        };
+      });
+    },
+    [updateBySessionID],
+  );
 
   useEffect(() => {
     addWindow();
@@ -660,7 +703,13 @@ function App() {
     return () => {
       abortController.abort();
     };
-  }, [handleMessagePartDelta, handleMessagePartUpdated, handleMessageUpdated, handleSessionError, handleSessionIdle]);
+  }, [
+    handleMessagePartDelta,
+    handleMessagePartUpdated,
+    handleMessageUpdated,
+    handleSessionError,
+    handleSessionIdle,
+  ]);
 
   useEffect(() => {
     const focused = windows[focusedIndex];
@@ -681,80 +730,71 @@ function App() {
   }, [windows, focusedIndex, scrollMessagesToBottom]);
 
   useKeyboard((key) => {
-  const keyName = (key.name ?? "").toLowerCase();
-  const isAltCombo = (key.option || key.meta) && !key.ctrl;
+    const keyName = (key.name ?? "").toLowerCase();
+    const isAltCombo = (key.option || key.meta) && !key.ctrl;
 
-  if (confirmingQuit) {
-    if (keyName === "y" || keyName === "return") {
-      key.preventDefault();
-      quitApp();
-      return;
-    }
+    if (confirmingQuit) {
+      if (keyName === "y" || keyName === "return") {
+        key.preventDefault();
+        quitApp();
+        return;
+      }
 
-    if (keyName === "n" || keyName === "escape") {
-      setConfirmingQuit(false);
-      key.preventDefault();
-      return;
-    }
+      if (keyName === "n" || keyName === "escape") {
+        setConfirmingQuit(false);
+        key.preventDefault();
+        return;
+      }
 
-    key.preventDefault();
-    return;
-  }
-
-  if (keyName === "return" || keyName === "enter") {
-    const focused = windowsRef.current[focusedIndexRef.current];
-    if (focused) {
-      void submitWindowInput(focused.id);
       key.preventDefault();
       return;
     }
-  }
 
-  if (keyName === "q") {
-    setConfirmingQuit(true);
-    key.preventDefault();
-    return;
-  }
-
-  if (isAltCombo && keyName === "h") {
-    focusWindow(focusedIndexRef.current - 1);
-    key.preventDefault();
-    return;
-  }
-
-  if (isAltCombo && keyName === "l") {
-    focusWindow(focusedIndexRef.current + 1);
-    key.preventDefault();
-    return;
-  }
-
-  if (isAltCombo && keyName === "x") {
-    closeFocusedWindow();
-    key.preventDefault();
-    return;
-  }
-
-  if (isAltCombo && keyName === "f") {
-    const focused = windowsRef.current[focusedIndexRef.current];
-    if (focused) {
-      setWindows((current) =>
-        current.map((windowState) =>
-          windowState.id === focused.id
-            ? { ...windowState, superfocused: !windowState.superfocused }
-            : windowState,
-        ),
-      );
-      keepFocusedInView();
+    if (keyName === "q") {
+      setConfirmingQuit(true);
+      key.preventDefault();
+      return;
     }
-    key.preventDefault();
-    return;
-  }
 
-  if (isAltCombo && keyName === "a") {
-    addWindow();
-    key.preventDefault();
-    return;
-  }
+    if (isAltCombo && keyName === "h") {
+      focusWindow(focusedIndexRef.current - 1);
+      key.preventDefault();
+      return;
+    }
+
+    if (isAltCombo && keyName === "l") {
+      focusWindow(focusedIndexRef.current + 1);
+      key.preventDefault();
+      return;
+    }
+
+    if (isAltCombo && keyName === "x") {
+      closeFocusedWindow();
+      key.preventDefault();
+      return;
+    }
+
+    if (isAltCombo && keyName === "f") {
+      const focused = windowsRef.current[focusedIndexRef.current];
+      if (focused) {
+        setWindows((current) =>
+          current.map((windowState) =>
+            windowState.id === focused.id
+              ? { ...windowState, superfocused: !windowState.superfocused }
+              : windowState,
+          ),
+        );
+        keepFocusedInView();
+      }
+      key.preventDefault();
+      return;
+    }
+
+    if (isAltCombo && keyName === "a") {
+      addWindow();
+      key.preventDefault();
+      return;
+    }
   });
 
   return (
@@ -784,14 +824,22 @@ function App() {
                 windowRefs.current.delete(windowState.id);
               }
             }}
-            width={windowState.superfocused ? getViewportWidth() : windowState.width}
+            width={
+              windowState.superfocused ? getViewportWidth() : windowState.width
+            }
             height="100%"
             border
-            borderColor={index === focusedIndex ? FOCUSED_BORDER_COLOR : UNFOCUSED_BORDER_COLOR}
+            borderColor={
+              index === focusedIndex
+                ? FOCUSED_BORDER_COLOR
+                : UNFOCUSED_BORDER_COLOR
+            }
             focusedBorderColor={FOCUSED_BORDER_COLOR}
-            title={windowState.sessionID
-              ? `Window ${windowState.number} • ${windowState.sessionID.slice(0, 8)}`
-              : `Window ${windowState.number}`}
+            title={
+              windowState.sessionID
+                ? `Window ${windowState.number} • ${windowState.sessionID.slice(0, 8)}`
+                : `Window ${windowState.number}`
+            }
             focusable
             flexDirection="column"
             rowGap={1}
@@ -816,8 +864,10 @@ function App() {
               contentOptions={{
                 flexDirection: "column",
                 alignItems: "stretch",
-                paddingX: 1,
-                paddingY: 0,
+                paddingLeft: 1,
+                paddingRight: 1,
+                paddingTop: 0,
+                paddingBottom: 0,
                 gap: 0,
               }}
             >
@@ -858,9 +908,23 @@ function App() {
                     ),
                   );
                 }}
+                onSubmit={() => {
+                  const liveValue = inputRefs.current.get(
+                    windowState.id,
+                  )?.value;
+                  void submitWindowInput(
+                    windowState.id,
+                    typeof liveValue === "string" ? liveValue : undefined,
+                  );
+                }}
                 focused={index === focusedIndex && !confirmingQuit}
               />
-              <text>{windowState.isStreaming ? "*" : " "}</text>
+              {windowState.isStreaming ? (
+                <box alignItems="center" flexDirection="row">
+                  <spinner />
+                  <text marginLeft={1}>streaming</text>
+                </box>
+              ) : null}
             </box>
           </box>
         ))}
